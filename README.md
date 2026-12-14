@@ -1,0 +1,1 @@
+# senec-pro-s-wallbox
