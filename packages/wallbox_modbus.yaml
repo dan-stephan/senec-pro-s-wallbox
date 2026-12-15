@@ -1,0 +1,243 @@
+# SENEC.Wallbox pro s, RS485-Adresse 1. Registerlayout 1.0.8.
+---
+modbus:
+- name: senec_wallbox_rs485
+  type: serial
+  method: rtu
+  port: !secret wallbox_rs485_port
+  baudrate: 19200
+  bytesize: 8
+  parity: E
+  stopbits: 1
+  sensors:
+  - name: Wallbox Ladestatus RS485
+    unique_id: senec_wallbox_pro_s_rs485_ladestatus
+    slave: 1
+    address: 5
+    input_type: input
+    data_type: custom
+    count: 2
+    structure: ">H2x"
+    precision: 0
+    scan_interval: 15
+  - name: Wallbox RS485 Layout
+    unique_id: wallbox_rs485_layout
+    slave: 1
+    address: 4
+    input_type: input
+    data_type: custom
+    count: 2
+    structure: ">H2x"
+    precision: 0
+    scan_interval: 30
+  - name: Wallbox RS485 L1 Strom
+    unique_id: wallbox_rs485_l1_strom
+    slave: 1
+    address: 6
+    input_type: input
+    data_type: custom
+    count: 2
+    structure: ">H2x"
+    precision: 1
+    scan_interval: 30
+    unit_of_measurement: A
+    scale: 0.1
+  - name: Wallbox RS485 L2 Strom
+    unique_id: wallbox_rs485_l2_strom
+    slave: 1
+    address: 7
+    input_type: input
+    data_type: custom
+    count: 2
+    structure: ">H2x"
+    precision: 1
+    scan_interval: 30
+    unit_of_measurement: A
+    scale: 0.1
+  - name: Wallbox RS485 L3 Strom
+    unique_id: wallbox_rs485_l3_strom
+    slave: 1
+    address: 8
+    input_type: input
+    data_type: custom
+    count: 2
+    structure: ">H2x"
+    precision: 1
+    scan_interval: 30
+    unit_of_measurement: A
+    scale: 0.1
+  - name: Wallbox RS485 Scheinleistung
+    unique_id: wallbox_rs485_scheinleistung
+    slave: 1
+    address: 13
+    input_type: input
+    data_type: custom
+    count: 2
+    structure: ">2xH"
+    precision: 0
+    scan_interval: 30
+    unit_of_measurement: VA
+    scale: 1
+  - name: Wallbox RS485 Minimum
+    unique_id: wallbox_rs485_minimum
+    slave: 1
+    address: 100
+    input_type: input
+    data_type: custom
+    count: 2
+    structure: ">2xH"
+    precision: 0
+    scan_interval: 30
+    unit_of_measurement: A
+    scale: 1
+  - name: Wallbox RS485 Maximum
+    unique_id: wallbox_rs485_maximum
+    slave: 1
+    address: 100
+    input_type: input
+    data_type: custom
+    count: 2
+    structure: ">H2x"
+    precision: 0
+    scan_interval: 30
+    unit_of_measurement: A
+    scale: 1
+  - name: Wallbox RS485 Externe Freigabe
+    unique_id: wallbox_rs485_externe_freigabe
+    slave: 1
+    address: 13
+    input_type: input
+    data_type: custom
+    count: 2
+    structure: ">H2x"
+    precision: 0
+    scan_interval: 30
+  - name: Wallbox RS485 Stromvorgabe
+    unique_id: wallbox_rs485_stromvorgabe
+    slave: 1
+    address: 261
+    input_type: holding
+    data_type: custom
+    count: 2
+    structure: ">H2x"
+    precision: 1
+    scan_interval: 30
+    unit_of_measurement: A
+    scale: 0.1
+  - name: Wallbox RS485 Fernsperre Rohwert
+    unique_id: wallbox_rs485_fernsperre_rohwert
+    slave: 1
+    address: 258
+    input_type: holding
+    data_type: custom
+    count: 2
+    structure: ">2xH"
+    precision: 0
+    scan_interval: 30
+template:
+- sensor:
+  - name: Wallbox RS485 Status
+    unique_id: wb1_rs485_status
+    availability: "{{ states('sensor.wallbox_ladestatus_rs485') | int(-1) in [1,2,3,4,5,6,7,8,9,10,11] }}"
+    state: >-
+      {{ {2:'A1 · abgezogen, gesperrt',3:'A2 · abgezogen, freigegeben',4:'B1 · verbunden, gesperrt',5:'B2 ·
+      verbunden, freigegeben',6:'C1 · Ladeanforderung, gesperrt',7:'C2 · Ladeanforderung, freigegeben',8:'Leistungsreduzierung',9:'Fehler
+      E',10:'Gesperrt oder nicht bereit',11:'Fehler'}.get(states('sensor.wallbox_ladestatus_rs485') | int(-1),
+      'Unbestimmt') }}
+  - name: Wallbox RS485 EV connected
+    unique_id: wb1_rs485_ev_connected
+    availability: "{{ states('sensor.wallbox_ladestatus_rs485') | int(-1) in [2,3,4,5,6,7] }}"
+    state: "{{ 1 if states('sensor.wallbox_ladestatus_rs485') | int(-1) in [4,5,6,7] else 0 }}"
+  - name: Wallbox RS485 Ladeleistung geschaetzt
+    unique_id: wb1_rs485_ladeleistung_geschaetzt
+    availability: "{{ is_number(states('sensor.wallbox_rs485_scheinleistung')) }}"
+    state: "{{ states('sensor.wallbox_rs485_scheinleistung') | int(0) }}"
+    unit_of_measurement: W
+    device_class: power
+    state_class: measurement
+- binary_sensor:
+  - name: Wallbox RS485 EV verbunden
+    unique_id: wb1_rs485_ev_verbunden
+    availability: "{{ states('sensor.wallbox_ladestatus_rs485') | int(-1) in [2,3,4,5,6,7] }}"
+    state: "{{ states('sensor.wallbox_ladestatus_rs485') | int(-1) in [4,5,6,7] }}"
+    device_class: plug
+  - name: Wallbox RS485 L1 in Verwendung
+    unique_id: wb1_rs485_l1_in_verwendung
+    availability: "{{ is_number(states('sensor.wallbox_rs485_l1_strom')) }}"
+    state: "{{ states('sensor.wallbox_rs485_l1_strom') | float(0) > 0 }}"
+  - name: Wallbox RS485 L2 in Verwendung
+    unique_id: wb1_rs485_l2_in_verwendung
+    availability: "{{ is_number(states('sensor.wallbox_rs485_l2_strom')) }}"
+    state: "{{ states('sensor.wallbox_rs485_l2_strom') | float(0) > 0 }}"
+  - name: Wallbox RS485 L3 in Verwendung
+    unique_id: wb1_rs485_l3_in_verwendung
+    availability: "{{ is_number(states('sensor.wallbox_rs485_l3_strom')) }}"
+    state: "{{ states('sensor.wallbox_rs485_l3_strom') | float(0) > 0 }}"
+  - name: Wallbox RS485 Gesperrt
+    unique_id: wb1_rs485_gesperrt
+    availability: >-
+      {{ (states('sensor.wallbox_rs485_fernsperre_rohwert') | int(-1) in [0,1] and states('sensor.wallbox_rs485_externe_freigabe')
+      | int(-1) in [0,1]) or states('sensor.wallbox_ladestatus_rs485') | int(-1) in [2,3,4,5,6,7] }}
+    state: >-
+      {{ states('sensor.wallbox_rs485_fernsperre_rohwert') | int(-1) == 0 or states('sensor.wallbox_rs485_externe_freigabe')
+      | int(-1) == 0 or states('sensor.wallbox_ladestatus_rs485') | int(-1) in [2,4,6] }}
+- number:
+  - name: Wallbox RS485 Stromlimit
+    unique_id: wb1_rs485_stromlimit
+    availability: >-
+      {{ states('sensor.wallbox_rs485_layout') | int(0) >= 263 and is_number(states('sensor.wallbox_rs485_stromvorgabe'))
+      and 0 <= states('sensor.wallbox_rs485_minimum') | int(99) <= states('sensor.wallbox_rs485_maximum') |
+      int(-1) <= 16 }}
+    state: "{{ states('sensor.wallbox_rs485_stromvorgabe') | float(0) }}"
+    min: 0
+    max: "{{ [16, states('sensor.wallbox_rs485_maximum') | int(16)] | min }}"
+    step: 0.1
+    unit_of_measurement: A
+    set_value:
+    - if:
+      - condition: template
+        value_template: >-
+          {{ states('sensor.wallbox_rs485_layout') | int(0) >= 263 and is_number(states('sensor.wallbox_rs485_stromvorgabe'))
+          and 0 <= states('sensor.wallbox_rs485_minimum') | int(99) <= states('sensor.wallbox_rs485_maximum')
+          | int(-1) <= 16 and (value | float(-1) == 0 or [6,states('sensor.wallbox_rs485_minimum') | int(99)]
+          | max <= value | float(-1) <= states('sensor.wallbox_rs485_maximum') | int(-1)) }}
+      then:
+      - action: modbus.write_register
+        data:
+          hub: senec_wallbox_rs485
+          slave: 1
+          address: 261
+          value: "{{ (value | float * 10) | round(0) | int }}"
+      - action: homeassistant.update_entity
+        target:
+          entity_id: sensor.wallbox_rs485_stromvorgabe
+      else:
+      - stop: Zulässig sind 0 A oder Werte innerhalb der Hardwaregrenzen ab 6 A.
+        error: true
+- switch:
+  - name: Wallbox RS485 Fernfreigabe
+    unique_id: wb1_rs485_fernfreigabe
+    availability: >-
+      {{ states('sensor.wallbox_rs485_layout') | int(-1) >= 260
+         and states('sensor.wallbox_rs485_fernsperre_rohwert') | int(-1) in [0, 1] }}
+    state: "{{ states('sensor.wallbox_rs485_fernsperre_rohwert') | int(-1) == 1 }}"
+    turn_on:
+      - action: modbus.write_register
+        data:
+          hub: senec_wallbox_rs485
+          slave: 1
+          address: 259
+          value: 1
+      - action: homeassistant.update_entity
+        target:
+          entity_id: sensor.wallbox_rs485_fernsperre_rohwert
+    turn_off:
+      - action: modbus.write_register
+        data:
+          hub: senec_wallbox_rs485
+          slave: 1
+          address: 259
+          value: 0
+      - action: homeassistant.update_entity
+        target:
+          entity_id: sensor.wallbox_rs485_fernsperre_rohwert

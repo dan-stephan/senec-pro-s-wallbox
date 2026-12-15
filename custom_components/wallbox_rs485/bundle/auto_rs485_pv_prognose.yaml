@@ -1,0 +1,47 @@
+# Optionales Home-Assistant-Package für die erweiterte Dashboardansicht.
+template:
+  - triggers:
+      - trigger: homeassistant
+        event: start
+      - trigger: event
+        event_type: event_template_reloaded
+      - trigger: time_pattern
+        minutes: '/15'
+    actions:
+      - variables:
+          # Eine Entität je Forecast.Solar-Konfiguration, keine doppelten Einträge.
+          sources:
+            - sensor.energy_current_hour
+          hours: {}
+          successful: 0
+      - repeat:
+          for_each: '{{ sources }}'
+          sequence:
+            - variables:
+                series: {}
+            - action: forecast_solar.get_forecast
+              continue_on_error: true
+              data:
+                config_entry: '{{ config_entry_id(repeat.item) }}'
+                resolution: hourly
+              response_variable: series
+            - variables:
+                periods: "{{ (series | default({}, true)).get('wh_period', {}) }}"
+            - variables:
+                hours: >-
+                  {% set total = namespace(hours=hours) %}
+                  {% if periods is mapping %}
+                    {% for start, wh in periods.items() if is_number(wh) %}
+                      {% set total.hours = total.hours | combine({start: total.hours.get(start, 0) + wh | float}) %}
+                    {% endfor %}
+                  {% endif %}
+                  {{ total.hours }}
+                successful: "{{ successful | int + (1 if periods is mapping and periods | count > 0 else 0) }}"
+    sensor:
+      - name: Auto RS485 PV Stundenprognose
+        unique_id: auto_rs485_pv_stundenprognose
+        default_entity_id: sensor.auto_rs485_pv_stundenprognose
+        availability: "{{ hours | count > 0 and successful | int == sources | count }}"
+        state: verfügbar
+        attributes:
+          stunden_wh: '{{ hours }}'

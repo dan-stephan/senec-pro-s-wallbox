@@ -1,0 +1,312 @@
+# Automatik und Modus starten nach einem HA-Neustart ausgeschaltet.
+input_boolean:
+  # Bestehender Kompatibilitätshelfer. Der aktive Schalter ist die Automation selbst.
+  auto_rs485_ladesteuerung_freigabe:
+    name: Auto-Ladesteuerung freigeben
+    initial: false
+  auto_rs485_laden_abfahrt_aktiv:
+    name: Für Abfahrt laden
+input_select:
+  auto_rs485_lademodus:
+    name: Lademodus
+    options:
+    - Aus
+    - Schnell
+    - Smart
+    initial: Aus
+  auto_rs485_preisgrenze:
+    name: Strompreis höchstens
+    options:
+    - Nur bei Minuspreis
+    - Bestpreis
+    - Günstig
+    - Normal
+    - Teuer
+    - Sehr teuer
+    - Spitzenpreis
+  auto_rs485_sollmodus:
+    name: RS485 Sollmodus
+    options:
+    - locked
+    - fast
+    - optimized
+    initial: locked
+input_number:
+  auto_rs485_schnell_ladeziel:
+    name: Schnellladeziel
+    min: 0
+    max: 100
+    step: 10
+    unit_of_measurement: "%"
+  auto_rs485_smart_mindestladestand:
+    name: Mindest-Ladestand
+    min: 0
+    max: 100
+    step: 10
+    unit_of_measurement: "%"
+  auto_rs485_smart_pv_anteil:
+    name: Mindestens Solarstrom
+    min: 0
+    max: 100
+    step: 10
+    unit_of_measurement: "%"
+  auto_rs485_abfahrt_ladeziel:
+    name: Abfahrtsziel
+    min: 0
+    max: 100
+    step: 10
+    unit_of_measurement: "%"
+  # Bestehender Kompatibilitätshelfer. RS485 steuert die Hausbatterie nicht.
+  auto_rs485_batterie_boost_grenze:
+    name: Batterie Boost
+    min: 0
+    max: 100
+    step: 10
+    unit_of_measurement: "%"
+    initial: 100
+input_datetime:
+  auto_rs485_abfahrt:
+    name: Abfahrt
+    has_date: true
+    has_time: true
+template:
+- sensor:
+  - name: Auto RS485 PV Schwelle
+    unique_id: tuerstation_auto_rs485_pv_schwelle
+    unit_of_measurement: kW
+    state: >-
+      {{ (0.69 * ([6, states('sensor.wallbox_rs485_minimum') | int(6)] | max) * states('input_number.auto_rs485_smart_pv_anteil')
+      | float(0) / 100) | round(3) }}
+    availability: "{{ is_number(states('sensor.wallbox_rs485_minimum')) and is_number(states('input_number.auto_rs485_smart_pv_anteil'))
+      }}"
+    default_entity_id: sensor.auto_rs485_pv_schwelle
+  - name: Auto RS485 Solarueberschuss
+    unique_id: tuerstation_auto_rs485_solarueberschuss
+    unit_of_measurement: kW
+    availability: |-
+      {{ is_number(states('sensor.grid_export_power'))
+         and is_number(states('sensor.grid_import_power'))
+         and is_number(states('sensor.battery_charge_power'))
+         and is_number(states('sensor.battery_discharge_power'))
+         and is_number(states('sensor.wallbox_rs485_ladeleistung_geschaetzt')) }}
+    state: |-
+      {{ ([states('sensor.grid_export_power') | float(0)
+          - states('sensor.grid_import_power') | float(0)
+          + states('sensor.battery_charge_power') | float(0)
+          - states('sensor.battery_discharge_power') | float(0)
+          + states('sensor.wallbox_rs485_ladeleistung_geschaetzt') | float(0), 0] | max / 1000) | round(2) }}
+    default_entity_id: sensor.auto_rs485_solarueberschuss
+  - name: Auto RS485 Ladeentscheidung
+    unique_id: tuerstation_auto_rs485_ladeentscheidung
+    state: |-
+      {% set mode = states('input_select.auto_rs485_lademodus') %}
+      {% set soc = states('sensor.vehicle_soc') | float(none) %}
+      {% set limit = states('sensor.vehicle_charge_target') | float(none) %}
+      {% set plug = states('sensor.wallbox_rs485_ev_connected') %}
+      {% set minimum = states('input_number.auto_rs485_smart_mindestladestand') | float(0) %}
+      {% set dep = state_attr('input_datetime.auto_rs485_abfahrt','timestamp') | float(0) %}
+      {% set scheduled = mode == 'Smart' and is_state('input_boolean.auto_rs485_laden_abfahrt_aktiv','on') and dep > 0 %}
+      {% set fast = states('input_number.auto_rs485_schnell_ladeziel') | float(0) %}
+      {% set dep_goal = states('input_number.auto_rs485_abfahrt_ladeziel') | float(0) %}
+      {% set price = states('sensor.electricity_price') | float(none) %}
+      {% set price_mode = states('input_select.auto_rs485_preisgrenze') %}
+      {% set ranks = {'very_cheap':1,'cheap':2,'normal':3,'expensive':4,'very_expensive':5} %}
+      {% set thresholds = {'Bestpreis':1,'Günstig':2,'Normal':3,'Teuer':4,'Sehr teuer':5,'Spitzenpreis':6} %}
+      {% set level = states('sensor.electricity_price_level') | lower %}
+      {% set price_ok = price is not none and (
+            price < 0 or (price_mode != 'Nur bei Minuspreis' and (
+            price_mode == 'Spitzenpreis' or (
+            (price_mode != 'Bestpreis' or is_state('binary_sensor.electricity_best_price_period','on'))
+            and is_state('binary_sensor.electricity_peak_price_period','off')
+            and (price_mode == 'Bestpreis' or ranks.get(level,99) <= thresholds.get(price_mode,-1)))))) %}
+      {% set threshold = states('sensor.auto_rs485_pv_schwelle') | float(none) %}
+      {% set pv = states('sensor.auto_rs485_solarueberschuss') | float(none) %}
+      {% set pv_ok = threshold is not none and (threshold == 0 or (pv is not none and pv >= threshold)) %}
+      {% if mode == 'Aus' %} aus {% elif plug == '0' %} abgezogen {% elif plug != '1' or soc is none or limit is none or not (0 <= soc <= 100 and 0 <= limit <= 100) or mode not in ['Schnell','Smart'] %} daten_fehlen {% else %}
+        {% set target = [limit, fast if mode == 'Schnell' else ([dep_goal,minimum] | max if scheduled else limit)] | min %}
+        {% set capacity_kwh = 77 %}
+        {% set efficiency = 0.90 %}
+        {% set charging_kw = 4.14 %}
+        {% set buffer_minutes = 20 %}
+        {% set seconds = ([target - soc, 0] | max / 100 * capacity_kwh / efficiency / charging_kw * 3600)
+                        + buffer_minutes * 60 %}
+        {% if soc >= target %} ziel
+        {% elif mode == 'Schnell' %} schnell
+        {% elif soc < [minimum,limit] | min %} mindestladung
+        {% elif scheduled and as_timestamp(now()) >= dep - seconds %} abfahrt
+        {% elif pv_ok %} smart
+        {% elif price_ok %} smart_preis
+        {% else %} wartet_pv_preis
+        {% endif %}
+      {% endif %}
+    default_entity_id: sensor.auto_rs485_ladeentscheidung
+  - name: Auto RS485 Stecker
+    unique_id: auto_rs485_stecker
+    state: "{{ states('sensor.wallbox_rs485_ev_connected') }}"
+    default_entity_id: sensor.auto_rs485_stecker
+  - name: Auto RS485 Zielstrom
+    unique_id: auto_rs485_zielstrom
+    unit_of_measurement: A
+    state: |-
+      {% set decision = states('sensor.auto_rs485_ladeentscheidung') %}
+      {% set minimum = [6, states('sensor.wallbox_rs485_minimum') | float(99)] | max %}
+      {% set maximum = states('sensor.wallbox_rs485_maximum') | float(-1) %}
+      {% set share = states('input_number.auto_rs485_smart_pv_anteil') | float(-1) %}
+      {% set solar = states('sensor.auto_rs485_solarueberschuss') | float(-1) %}
+      {% if not is_state('binary_sensor.wallbox_rs485_ev_verbunden','on') or not (minimum <= maximum <= 16) %}
+        0
+      {% elif decision in ['schnell','abfahrt','mindestladung','smart_preis'] or (decision == 'smart' and share == 0) %}
+        {{ maximum }}
+      {% elif decision == 'smart' and 0 < share <= 100 and solar >= minimum * 0.69 * share / 100 %}
+        {{ [maximum, [minimum, ((solar / 0.69) | round(1,'floor'))] | max] | min }}
+      {% else %}
+        0
+      {% endif %}
+    default_entity_id: sensor.auto_rs485_zielstrom
+  # Auf die vorhandene Ladeautomation anpassen. Falls keine andere Steuerung
+  # vorhanden ist, previous auf '' setzen. Unbekannte Zustände sperren.
+  binary_sensor:
+  - name: Auto RS485 Steuerung erlaubt
+    unique_id: auto_rs485_steuerung_erlaubt
+    default_entity_id: binary_sensor.auto_rs485_steuerung_erlaubt
+    state: |-
+      {% set previous = 'automation.previous_ev_charge_control' %}
+      {{ previous == '' or is_state(previous, 'off') }}
+automation:
+- id: auto_ladesteuerung_rs485
+  alias: Auto Ladesteuerung RS485
+  description: >-
+    Regelt Fernfreigabe und Stromlimit über den lokalen RS485-Anschluss. Günstiger Preis, Abfahrt und Mindestladung nutzen
+    den verfügbaren Maximalstrom.
+  triggers:
+  - trigger: state
+    entity_id: binary_sensor.wallbox_rs485_ev_verbunden
+    from: 'off'
+    to: 'on'
+    id: eingesteckt
+  - trigger: state
+    entity_id:
+    - sensor.auto_rs485_ladeentscheidung
+    - sensor.auto_rs485_zielstrom
+    - binary_sensor.auto_rs485_steuerung_erlaubt
+    - sensor.wallbox_rs485_externe_freigabe
+  - trigger: time_pattern
+    minutes: "/1"
+  conditions:
+  - condition: state
+    entity_id: binary_sensor.auto_rs485_steuerung_erlaubt
+    state: 'on'
+  actions:
+  - if:
+    - condition: trigger
+      id: eingesteckt
+    then:
+    - action: input_select.select_option
+      target:
+        entity_id: input_select.auto_rs485_lademodus
+      data:
+        option: Smart
+    - stop: Modus auf Smart gesetzt
+  - variables:
+      decision: "{{ states('sensor.auto_rs485_ladeentscheidung') }}"
+      desired: |-
+        {{ 'fast' if decision in ['schnell','abfahrt','mindestladung','smart_preis']
+           else 'optimized' if decision == 'smart' else 'locked' }}
+  - if:
+    - condition: template
+      value_template: "{{ decision in ['abgezogen','ziel'] and is_state('input_select.auto_rs485_lademodus','Smart') }}"
+    then:
+    - action: input_boolean.turn_off
+      target:
+        entity_id: input_boolean.auto_rs485_laden_abfahrt_aktiv
+  - if:
+    - condition: template
+      value_template: "{{ decision in ['abgezogen','ziel'] }}"
+    then:
+    - action: input_select.select_option
+      target:
+        entity_id: input_select.auto_rs485_lademodus
+      data:
+        option: Aus
+  - if:
+    - condition: template
+      value_template: "{{ states('input_select.auto_rs485_sollmodus') != desired }}"
+    then:
+    - action: input_select.select_option
+      target:
+        entity_id: input_select.auto_rs485_sollmodus
+      data:
+        option: "{{ desired }}"
+  - variables:
+      amps: "{{ states('sensor.auto_rs485_zielstrom') | float(0) }}"
+  - if:
+    - condition: template
+      value_template: |-
+        {{ amps | float(0) >= 6
+           and decision in ['schnell','abfahrt','mindestladung','smart_preis','smart']
+           and is_state('binary_sensor.wallbox_rs485_ev_verbunden','on')
+           and states('sensor.wallbox_rs485_externe_freigabe') | int(-1) == 1
+           and has_value('number.wallbox_rs485_stromlimit')
+           and has_value('switch.wallbox_rs485_fernfreigabe')
+           and not is_state('input_select.auto_rs485_lademodus','Aus') }}
+    then:
+    - if:
+      - condition: template
+        value_template: "{{ states('number.wallbox_rs485_stromlimit') | float(-1) != amps | float }}"
+      then:
+      - action: number.set_value
+        target:
+          entity_id: number.wallbox_rs485_stromlimit
+        data:
+          value: "{{ amps }}"
+    - wait_template: "{{ states('sensor.wallbox_rs485_stromvorgabe') | float(-1) == amps | float }}"
+      timeout: '00:00:08'
+      continue_on_timeout: false
+    - if:
+      - condition: template
+        value_template: |-
+          {{ is_state('switch.wallbox_rs485_fernfreigabe','off')
+             and is_state('binary_sensor.auto_rs485_steuerung_erlaubt','on')
+             and is_state('binary_sensor.wallbox_rs485_ev_verbunden','on') }}
+      then:
+      - action: switch.turn_on
+        target:
+          entity_id: switch.wallbox_rs485_fernfreigabe
+    else:
+    - if:
+      - condition: template
+        value_template: "{{ is_state('switch.wallbox_rs485_fernfreigabe','on') }}"
+      then:
+      - action: switch.turn_off
+        target:
+          entity_id: switch.wallbox_rs485_fernfreigabe
+        continue_on_error: true
+    - if:
+      - condition: template
+        value_template: "{{ states('number.wallbox_rs485_stromlimit') | float(-1) > 0 }}"
+      then:
+      - action: number.set_value
+        target:
+          entity_id: number.wallbox_rs485_stromlimit
+        data:
+          value: 0
+  mode: restart
+  initial_state: false
+script:
+  auto_rs485_schnellladen_vorbereiten:
+    alias: Auto RS485 Schnellladen vorbereiten
+    sequence:
+    - variables:
+        ziel: "{{ states('sensor.vehicle_charge_target') | float(-1) }}"
+    - condition: template
+      value_template: "{{ 0 <= ziel <= 100 }}"
+    - action: input_number.set_value
+      target:
+        entity_id: input_number.auto_rs485_schnell_ladeziel
+      data:
+        value: "{{ ziel }}"
+    - action: input_select.select_option
+      target:
+        entity_id: input_select.auto_rs485_lademodus
+      data:
+        option: Schnell

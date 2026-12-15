@@ -1,0 +1,95 @@
+{
+  "title": "SENEC.Wallbox pro s – RS485",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect wallbox",
+        "description": "Use a dedicated adapter. Find the path under Settings → System → Hardware, preferably /dev/serial/by-id/… . Setup reads registers without sending a charging command.",
+        "data": {
+          "port": "Serial device path",
+          "slave": "Modbus address (1–247)"
+        }
+      },
+      "reconfigure": {
+        "title": "Connect wallbox",
+        "description": "Use a dedicated adapter. Find the path under Settings → System → Hardware, preferably /dev/serial/by-id/… . Setup reads registers without sending a charging command.",
+        "data": {
+          "port": "Serial device path",
+          "slave": "Modbus address (1–247)"
+        }
+      },
+      "existing": {
+        "title": "Link existing wallbox",
+        "description": "The existing Modbus package owns the serial port. This entry groups its entities into one device."
+      }
+    },
+    "error": {
+      "cannot_connect": "No valid response. Check the adapter, bus ownership and address.",
+      "invalid_port": "Enter a serial device path under /dev/.",
+      "unsupported": "Unexpected charging state or register layout older than 1.0.8. Check the model and address."
+    },
+    "abort": {
+      "already_configured": "The wallbox is already configured.",
+      "managed_by_yaml": "Change the connection in the Modbus package.",
+      "reconfigure_successful": "The connection has been updated."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Install optional features",
+        "description": "Choose components to install. The dashboard needs the RS485 charging package. The advanced view requires Button Card and two JavaScript resources. Existing files are protected.",
+        "data": {
+          "automation": "Charging automation and helpers",
+          "dashboard": "Dashboard",
+          "forecast": "Hourly Forecast.Solar forecast"
+        }
+      },
+      "inputs": {
+        "title": "Map local entities",
+        "description": "Use percentages for the vehicle and positive watts for power. Select the previous controller or explicitly enable standalone operation. See the documentation for additional forecast settings.",
+        "data": {
+          "vehicle_soc": "Vehicle state of charge",
+          "vehicle_charge_target": "Vehicle charge limit",
+          "grid_export_power": "Grid export",
+          "grid_import_power": "Grid import",
+          "battery_charge_power": "Home battery charging",
+          "battery_discharge_power": "Home battery discharging",
+          "electricity_price": "Electricity price",
+          "electricity_price_level": "Price level",
+          "electricity_best_price_period": "Lowest price period",
+          "electricity_peak_price_period": "Peak price period",
+          "previous": "Previous charging automation",
+          "house_consumption_power": "House consumption excluding wallbox",
+          "standalone": "No other charging controller is present",
+          "no_battery": "No home battery"
+        }
+      },
+      "confirm": {
+        "title": "Create selected files",
+        "description": "The selected files will be created under /config/packages, /config/wallbox_rs485 and, if needed, /config/www. Enable !include_dir_named packages once, validate the configuration and restart Home Assistant. The charging automation starts disabled. Check for an existing auto-rs485 dashboard first."
+      }
+    },
+    "error": {
+      "select_something": "Select at least one feature.",
+      "already_installed": "An existing automation was found. Select only missing features.",
+      "previous": "Select a previous controller or confirm standalone operation.",
+      "battery": "Set both battery sensors or select no home battery.",
+      "self_reference": "Select a different previous automation.",
+      "needs_automation": "Install the auto package or load the existing automation first."
+    },
+    "abort": {
+      "conflict": "File {file} already exists or is protected. Review it before retrying.",
+      "install_failed": "Installation failed. Check the logs and file permissions."
+    }
+  },
+  "selector": {
+    "dashboard": {
+      "options": {
+        "none": "No dashboard",
+        "standard": "Standard · built-in cards",
+        "advanced": "Advanced · expert controls and forecasts"
+      }
+    }
+  }
+}
