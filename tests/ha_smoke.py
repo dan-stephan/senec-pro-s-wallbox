@@ -8,7 +8,6 @@ import tempfile
 from unittest.mock import patch
 
 from homeassistant import bootstrap, config_entries, core, loader
-from homeassistant.config import async_hass_config_yaml
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
@@ -47,37 +46,15 @@ async def test_native(hass):
         assert stream.writes == [(261, 86), (259, 0), (259, 1)]
         assert hass.states.get("number.wallbox_rs485_stromlimit").state == "8.6"
         assert hass.states.get("switch.wallbox_rs485_fernfreigabe").state == "on"
-        await test_options(hass, entry)
+        assert not entry.supports_options
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        reloaded = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+        assert {(e.entity_id, e.device_id) for e in reloaded} == {
+            (e.entity_id, e.device_id) for e in entities
+        }
+        assert stream.writes == [(261, 86), (259, 0), (259, 1)]
         assert await hass.config_entries.async_unload(entry.entry_id)
-
-
-async def test_options(hass, entry):
-    options = hass.config_entries.options
-    start = await options.async_init(entry.entry_id)
-    form = await options.async_configure(start["flow_id"], {
-        "automation": True, "dashboard": "standard", "forecast": False,
-    })
-    assert form["step_id"] == "inputs"
-    fields = {
-        "vehicle_soc": "sensor.car_soc", "vehicle_charge_target": "number.car_goal",
-        "grid_import_power": "sensor.grid_in", "grid_export_power": "sensor.grid_out",
-        "standalone": False, "no_battery": True,
-    }
-    blocked = await options.async_configure(form["flow_id"], fields)
-    assert blocked["errors"]["base"] == "previous"
-    confirm = await options.async_configure(form["flow_id"], {**fields, "standalone": True})
-    assert confirm["step_id"] == "confirm"
-    done = await options.async_configure(confirm["flow_id"], {})
-    assert done["type"] == "create_entry"
-    merged = await async_hass_config_yaml(hass)
-    dashboard = merged["lovelace"]["dashboards"]["auto-rs485"]
-    assert dashboard["mode"] == "yaml" and Path(hass.config.path(dashboard["filename"])).is_file()
-    assert merged["automation"][0]["initial_state"] is False
-    for domain in ("input_boolean", "input_datetime", "input_number", "input_select",
-                   "script", "template", "automation"):
-        assert await async_setup_component(hass, domain, merged), domain
-    await hass.async_block_till_done()
-    assert hass.states.get("automation.auto_ladesteuerung_rs485").state == "off"
 
 
 async def test_legacy(hass):
@@ -91,7 +68,7 @@ async def test_legacy(hass):
         assert await async_setup_component(hass, DOMAIN, {DOMAIN: {}})
         await hass.async_block_till_done()
         entries = hass.config_entries.async_entries(DOMAIN)
-        assert len(entries) == 1
+        assert len(entries) == 1 and not entries[0].supports_options
         devices = {registry.async_get(entity).device_id for entity in ids}
         assert len(devices) == 1 and None not in devices
         assert await hass.config_entries.async_reload(entries[0].entry_id)
@@ -117,9 +94,6 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory() as temp:
             config = Path(temp)
             shutil.copytree(ROOT / "custom_components", config / "custom_components")
-            (config / "configuration.yaml").write_text(
-                "homeassistant:\n  packages: !include_dir_named packages\n"
-            )
             sys.path.insert(0, temp)
             try:
                 asyncio.run(run(temp, check))

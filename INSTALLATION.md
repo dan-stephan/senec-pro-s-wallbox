@@ -1,6 +1,6 @@
 # Anschluss, Betrieb und Wiederherstellung
 
-Zur [Installation über HACS und Einrichtung in Home Assistant](README.md) zurückkehren.
+[Zur Installation und Einrichtung in Home Assistant](README.md)
 
 ## Anschluss
 
@@ -12,26 +12,27 @@ Die native Integration legt die 21 Entitäten direkt an und liest die Wallbox al
 
 ## Bestandsmodus
 
-Für die ältere Installation mit den Home-Assistant-Plattformen Modbus und Template dient [wallbox_modbus.yaml](packages/wallbox_modbus.yaml) als Wiederherstellungsvorlage. Bestehende leere Konfigurationseinträge der Geräteintegration werden als Bestandsmodus geladen. Wird die Integration neu hinzugefügt und erkennt sie die bereits registrierten YAML-Entitäten, bietet sie deren Zuordnung an. So bleiben die bisherigen IDs und die Zuordnung zur Gerätehistorie erhalten.
+Wer bereits das Modbus-Package und `wallbox_rs485: {}` nutzt, behält die vorhandenen Dateien und den Eintrag. Beim Update greift die Geräteintegration auf die bisherigen Modbus- und Template-Entitäten zu. Nur das Package öffnet den seriellen Anschluss. Wenn du die Geräteintegration erstmals zu einem vorhandenen Package hinzufügst, erkennt sie die registrierten Entitäten und bietet deren Zuordnung an.
 
-1. Vor dem Update eine Sicherung erstellen. Bestehende Dateien am bisherigen Ort behalten. Nur bei einer Wiederherstellung die YAML-Vorlage übernehmen und einmal in die Packages der Anlage einbinden.
-2. Die Wiederherstellungsvorlage erwartet in `/config/secrets.yaml` einen Eintrag wie `wallbox_rs485_port: "/dev/serial/by-id/DEIN-RS485-ADAPTER"`. Den tatsächlichen Gerätepfad eintragen. Bei abweichender Adresse alle `slave:`-Werte der Vorlage anpassen.
-3. Der Eintrag `wallbox_rs485: {}` auf oberster Ebene der `configuration.yaml` aktiviert den Import für die bisherige Gerätezuordnung. Eine bereits über die Oberfläche eingerichtete native Verbindung betreibt den Adapter selbst. Das Modbus-Package ist ausschließlich für den Bestandsmodus vorgesehen.
-4. Bei einer bestehenden Installation die bisherige Automation und das bisherige Dashboard weiterverwenden. Vor einer erneuten Einrichtung die Belegung der Entitäts-IDs und der Dashboard-URL prüfen.
+### YAML-Konfiguration wiederherstellen
 
-## Packages einzeln einbinden
+Für eine native Neuinstallation genügt der Einrichtungsdialog. **Betreibe das Modbus-Package und die native Verbindung nie gleichzeitig am selben Adapter.**
 
-Wenn das Verzeichnis bereits über `!include_dir_named packages` eingebunden ist, erkennt Home Assistant die erzeugten Dateien beim nächsten Start. Bei einer Einzelkonfiguration die passenden Zeilen für die im Dialog gewählten Erweiterungen unter `homeassistant.packages` ergänzen. Das folgende Beispiel setzt die Installation aller drei optionalen Packages voraus.
+1. Sichere die vorhandene Konfiguration. Kopiere bei einer Wiederherstellung die Vorlage [wallbox_modbus.yaml](packages/wallbox_modbus.yaml) nach `/config/packages/wallbox_modbus.yaml`.
+2. Trage in `/config/secrets.yaml` unter `wallbox_rs485_port` den Gerätepfad ein, zum Beispiel `wallbox_rs485_port: "/dev/serial/by-id/DEIN-RS485-ADAPTER"`. Bei einer anderen Modbus-Adresse als 1 passe alle `slave:`-Werte der Vorlage an.
+3. Binde das Package einmal in die `configuration.yaml` ein. Bei vorhandenem `!include_dir_named packages` genügt die letzte Zeile des folgenden Beispiels auf oberster Ebene. Ergänze einen vorhandenen `homeassistant:`-Block, falls du das Package einzeln einbindest.
 
-```yaml
-homeassistant:
-  packages:
-    auto_rs485: !include packages/auto_rs485.yaml
-    auto_rs485_dashboard: !include packages/auto_rs485_dashboard.yaml
-    auto_rs485_pv_prognose: !include packages/auto_rs485_pv_prognose.yaml
-```
+   ```yaml
+   homeassistant:
+     packages:
+       wallbox_modbus: !include packages/wallbox_modbus.yaml
 
-Die erzeugten Dateien sind für benannte Packages aufgebaut. Bei `!include_dir_merge_named` erwartet Home Assistant eine zusätzliche äußere Ebene. In diesem Fall die Dateien vor dem Neustart in die vorhandene Struktur übertragen. Danach über die Entwicklerwerkzeuge oder unter Home Assistant OS mit `ha core check` prüfen und neu starten. [Home Assistant Packages](https://www.home-assistant.io/docs/configuration/packages/)
+   wallbox_rs485: {}
+   ```
+
+4. Prüfe die Konfiguration über die Entwicklerwerkzeuge oder unter Home Assistant OS mit `ha core check`. Starte Home Assistant anschließend neu und kontrolliere die Geräteseite.
+
+Weitere Varianten der Einbindung beschreibt die [Dokumentation zu Home Assistant Packages](https://www.home-assistant.io/docs/configuration/packages/).
 
 ## Erste Prüfung ohne Ladebefehl
 
@@ -65,49 +66,21 @@ Für Layout 1.0.8 ist der dezimale Wert **264** zu erwarten. Status A1/A2 steht 
 
 Die YAML-Vorlage liest jeweils zwei Register und wählt mit `structure` das passende 16-Bit-Wort. Deshalb kann die Startadresse eines Leseblocks um eins unter der fachlichen Registernummer liegen. Die native Integration fasst die Messwerte zu sieben Registerpaaren zusammen. Beide Varianten schreiben direkt auf 259 und 261. Die native Integration liest die Werte nach dem Schreiben erneut und prüft die Bestätigung. Die externe Sperre hat Vorrang. Für positive Stromvorgaben gilt mindestens 6 A bzw. die höhere konfigurierte Hardwareuntergrenze, höchstens das konfigurierte Maximum bis 16 A. [SENEC-Registertabelle, PDF-S. 67](https://wallboxcenter.de/wp-content/uploads/2025/11/SENEC-Heidelberg-Energy-Control-Wallbox-PRO-S_Handbuch.pdf#page=67)
 
-## Ladeautomation bedienen
+## Fernfreigabe und Stromlimit
 
-Der Dialog ersetzt die folgenden Platzhalter in der [Auto-Vorlage](custom_components/wallbox_rs485/bundle/auto_rs485.yaml) und im Dashboard. Bei einer manuellen Installation die IDs in den gewählten Dateien entsprechend anpassen.
+**Beide Bedienelemente schreiben direkt an die Wallbox.** Die Fernfreigabe kann bei angeschlossenem Fahrzeug und positiver Stromvorgabe einen Ladevorgang auslösen. Eine externe Sperre hat weiterhin Vorrang.
 
-| Beispieleingänge | Erwarteter Wert |
-| --- | --- |
-| `sensor.vehicle_soc`, `sensor.vehicle_charge_target` | Aktueller Ladestand und Fahrzeug-Ladeziel in Prozent |
-| `sensor.grid_export_power`, `sensor.grid_import_power` | Einspeisung und Bezug, je ein positiver Wert in W |
-| `sensor.battery_charge_power`, `sensor.battery_discharge_power` | Hausakku-Ladung und -Entladung, je ein positiver Wert in W. Bei Anlagen ohne Speicher im Dialog **Anlage ohne Hausakku** wählen |
-| `sensor.electricity_price`, `sensor.electricity_price_level` | Optional für Preisladung. Numerischer Arbeitspreis und Stufe `very_cheap`, `cheap`, `normal`, `expensive` oder `very_expensive` |
-| `binary_sensor.electricity_best_price_period`, `binary_sensor.electricity_peak_price_period` | Optional für Preisfenster. `on` kennzeichnet ein laufendes Best- bzw. Spitzenpreisfenster |
+- `switch.wallbox_rs485_fernfreigabe` erteilt oder entzieht die Fernfreigabe.
+- `number.wallbox_rs485_stromlimit` begrenzt den Ladestrom pro Phase in Schritten von 0,1 A. Mit 0 A pausiert die Ladung. Das Fahrzeug kann weniger Strom abnehmen als vorgegeben.
+- `sensor.wallbox_rs485_stromvorgabe` zeigt den zurückgelesenen Sollwert. Die Sensoren für L1, L2 und L3 zeigen den tatsächlichen Strom.
 
-Der Binärsensor `binary_sensor.auto_rs485_steuerung_erlaubt` prüft die im Dialog ausgewählte bisherige Ladeautomation. Sie muss den Zustand `off` melden, damit RS485 schreiben darf. Bei unbekannter oder fehlender ID bleiben die automatischen Ladebefehle gesperrt. Bei Anlagen ohne anderen Regler im Dialog **Es gibt keine andere Ladesteuerung** bestätigen. Im erzeugten Template steht dann `previous = ''`. Ladeentscheidung und Sollstrom lassen sich vor der Aktivierung an `sensor.auto_rs485_ladeentscheidung` und `sensor.auto_rs485_zielstrom` ablesen.
-
-| Modus | Verhalten bei aktiver Automation |
-| --- | --- |
-| Aus | Fernfreigabe ausschalten und Stromlimit auf 0 setzen |
-| Schnell | Bis zum eingestellten Ziel mit zulässigem Maximalstrom laden. Das im Auto eingestellte Ziel begrenzt das erreichbare Ziel |
-| Smart | Mindestladung, Abfahrtsziel, PV oder günstigen Strompreis berücksichtigen. Bei ausreichendem Solarüberschuss den Strom auf die verfügbare Leistung regeln |
-
-Die PV-Rechnung setzt **drei genutzte Phasen bei 230 V** voraus. Bei 6 A Mindeststrom entsprechen 100 % Solarvorgabe rund 4,14 kW verfügbarer Leistung, 50 % rund 2,07 kW. 0 % erlaubt Laden ohne Solarüberschuss. Die Bilanz bildet Einspeisung minus Bezug plus Speicherladung minus Speicherentladung plus geschätzte laufende Wallboxleistung. Dadurch zählt die bereits dem Auto zugeteilte Leistung beim Nachregeln mit. Die Abfahrtsrechnung verwendet 77 kWh Akkukapazität, 90 % Ladewirkungsgrad und 20 Minuten Reserve. Für eine andere Phasenzahl oder Fahrzeugbatterie die PV- und Abfahrtsrechnung sowie die zugehörigen Angaben im Dashboard anpassen.
-
-Zum Wechsel auf RS485 die bisherige Ladeautomation bzw. andere aktive Laderegler pausieren, die im Auto-Package konfigurierte Sperrbedingung prüfen und den gewünschten RS485-Modus setzen. Erst danach **Auto Ladesteuerung RS485** aktivieren. Bei bereits eingestecktem Fahrzeug den Modus ausdrücklich wählen. Der automatische Wechsel zu Smart reagiert auf den neuen Übergang von abgezogen zu eingesteckt. Der Regler prüft Änderungen und spätestens minütlich erneut. Vor dem Erteilen einer neuen Fernfreigabe gleicht er den Sollstrom mit dem zurückgelesenen Registerwert ab.
-
-Das Package startet die Automation nach einem HA-Neustart deaktiviert und den Lademodus auf **Aus**. Die Bedienelemente für Fernfreigabe und Stromlimit auf Dashboard und Geräteseite schreiben direkt an die Wallbox. Bei laufender Automation kann der nächste Regeldurchlauf manuelle Werte überschreiben.
-
-## Dashboard
-
-Der Assistent richtet das Dashboard als YAML-Ansicht im Paketordner ein. Die [Dashboard-Anleitung](dashboard/README.md) beschreibt beide Ansichten, die optionale manuelle Einrichtung und die Datenquellen für Prognosen.
-
-## Funktionsprobe und Rückkehr zur bisherigen Steuerung
-
-1. Bei aktiver RS485-Automation **Aus** wählen. An der Geräteseite Fernfreigabe aus und Stromvorgabe 0 A kontrollieren.
-2. Für einen gewollten Ladeversuch ein ladewilliges Fahrzeug mit Ladestand unter dem Ziel anschließen. **Schnell** und ein passendes Ziel wählen. Den ermittelten Zielstrom, das zurückgelesene Stromlimit und die Fernfreigabe vergleichen. Anhand der Phasenströme prüfen, was das Fahrzeug tatsächlich abnimmt.
-3. **Smart** wählen, Solarvorgabe und Preisgrenze berücksichtigen. Am Sensor für die Ladeentscheidung ist erkennbar, ob PV, Preis, Mindestladung oder der Abfahrtstermin den Start auslöst.
-4. Zur Rückkehr zur bisherigen Steuerung zuerst **Aus** wählen und die Rückmeldung der Wallbox abwarten. Dann die RS485-Automation deaktivieren und den bisherigen Regler wieder aktivieren. Allein das Deaktivieren einer HA-Automation lässt die zuletzt an die Wallbox gesendeten Werte stehen.
+Wenn du den Betrieb über RS485 beendest, prüfe vorher den gewünschten Zustand von Fernfreigabe und Stromlimit an der Wallbox. Das Entfernen der Integration sendet keinen Stoppbefehl.
 
 ## Fehlersuche
 
 | Beobachtung | Prüfen |
 | --- | --- |
-| Sämtliche Modbus-Sensoren sind nicht verfügbar | USB-Durchreichung und seriellen Port, abweichende Busadresse, Modbus-Parameter und einen zweiten Master auf demselben Bus prüfen. Im HA-Protokoll nach `modbus` suchen |
+| Sämtliche Modbus-Sensoren sind nicht verfügbar | USB-Durchreichung und seriellen Port, abweichende Busadresse, Modbus-Parameter und einen zweiten Master auf demselben Bus prüfen. Im HA-Protokoll nach `wallbox_rs485` oder `modbus` suchen |
 | Messwerte sind da, die Geräteseite fehlt oder zeigt weniger Entitäten | Installationspfad, HA-Neustart und doppelte Entitätsnamen prüfen. Im Bestandsmodus zusätzlich die Einbindung des Modbus-Packages und der Geräteintegration kontrollieren |
-| Fernfreigabe ist ein, das Auto lädt nicht | Externe Freigabe, Stromlimit über der Mindestgrenze oder genau auf dieser Grenze, Fahrzeugziel und Zeitplan im Auto prüfen. B2 kann auch ein wartendes Fahrzeug bedeuten |
-| Freigabe erfolgt trotz positiver Ladeentscheidung nicht | Trace der Automation öffnen. Bisherige Ladeautomation, externe Freigabe und Rücklesewert des Stromlimits prüfen. Die Automation wartet bis zu acht Sekunden auf die bestätigte Stromvorgabe |
-| Stromvorgabe fällt nach einem Neustart auf 0 A zurück | Register 261 kann bei Layout 1.0.8 nach Power-on oder Standby seinen Vorgabewert verlieren. Die Automation muss für eine erneute Regelung aktiv sein |
+| Fernfreigabe ist ein, das Auto lädt nicht | Externe Freigabe, Stromlimit mindestens in Höhe des Mindeststroms, Fahrzeugziel und Zeitplan im Auto prüfen. B2 kann auch ein wartendes Fahrzeug bedeuten |
+| Stromvorgabe fällt nach einem Neustart auf 0 A zurück | Register 261 kann bei Layout 1.0.8 nach dem Einschalten oder nach Standby seinen Wert verlieren. Lies die aktuelle Vorgabe aus und prüfe vor einer neuen Freigabe die Stromgrenzen |
